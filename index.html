@@ -1,0 +1,864 @@
+import { useMemo, useState } from "react";
+import {
+  DndContext,
+  closestCenter,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  verticalListSortingStrategy,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+const SECTION_TEMPLATES = {
+  hero: () => ({
+    id: uid(),
+    type: "hero",
+    data: {
+      headline: "Your big headline here",
+      subheadline: "A short sentence that explains what you do.",
+      buttonText: "Get Started",
+      buttonLink: "#",
+      bgImage: "",
+    },
+  }),
+  text: () => ({
+    id: uid(),
+    type: "text",
+    data: {
+      title: "Section title",
+      body: "Write something useful here. Keep it simple and clear.",
+    },
+  }),
+  image: () => ({
+    id: uid(),
+    type: "image",
+    data: {
+      title: "Image section",
+      imageUrl: "https://picsum.photos/1200/700",
+      caption: "Optional caption",
+    },
+  }),
+  features: () => ({
+    id: uid(),
+    type: "features",
+    data: {
+      title: "What you get",
+      items: ["Fast setup", "Customizable", "Mobile-friendly"],
+    },
+  }),
+  cta: () => ({
+    id: uid(),
+    type: "cta",
+    data: {
+      title: "Ready to build?",
+      subtitle: "Launch a clean site in minutes.",
+      buttonText: "Contact",
+      buttonLink: "#",
+    },
+  }),
+  footer: () => ({
+    id: uid(),
+    type: "footer",
+    data: {
+      text: "© " + new Date().getFullYear() + " Your Brand. All rights reserved.",
+    },
+  }),
+};
+
+function SortableRow({ section, isSelected, onSelect, onDelete }) {
+  const { attributes, listeners, setNodeRef, transform, transition } =
+    useSortable({ id: section.id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    border: isSelected ? "2px solid #111" : "1px solid #ddd",
+    borderRadius: 10,
+    padding: 10,
+    background: "#fff",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    cursor: "pointer",
+  };
+
+  return (
+    <div ref={setNodeRef} style={style} onClick={() => onSelect(section.id)}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <button
+          title="Drag"
+          {...attributes}
+          {...listeners}
+          style={{
+            cursor: "grab",
+            border: "1px solid #ddd",
+            borderRadius: 8,
+            padding: "6px 10px",
+            background: "#fafafa",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          ☰
+        </button>
+        <div>
+          <div style={{ fontWeight: 700, textTransform: "capitalize" }}>
+            {section.type}
+          </div>
+          <div style={{ fontSize: 12, color: "#666" }}>{section.id}</div>
+        </div>
+      </div>
+
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          onDelete(section.id);
+        }}
+        style={{
+          border: "1px solid #ddd",
+          background: "#fff",
+          borderRadius: 8,
+          padding: "6px 10px",
+          cursor: "pointer",
+        }}
+      >
+        Delete
+      </button>
+    </div>
+  );
+}
+
+function EditorPanel({ selected, setSelected, updateSelected, theme, setTheme }) {
+  if (!selected) {
+    return (
+      <div style={{ color: "#666", fontSize: 14 }}>
+        Select a section to edit its content.
+      </div>
+    );
+  }
+
+  const { type, data } = selected;
+
+  const inputStyle = {
+    width: "100%",
+    padding: 10,
+    borderRadius: 10,
+    border: "1px solid #ddd",
+    outline: "none",
+  };
+
+  const labelStyle = { fontSize: 12, color: "#666", marginBottom: 6 };
+
+  const Field = ({ label, children }) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={labelStyle}>{label}</div>
+      {children}
+    </div>
+  );
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ fontWeight: 800, fontSize: 16 }}>
+        Editing: <span style={{ textTransform: "capitalize" }}>{type}</span>
+      </div>
+
+      {/* Theme controls */}
+      <div
+        style={{
+          border: "1px solid #eee",
+          borderRadius: 12,
+          padding: 12,
+          background: "#fafafa",
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
+      >
+        <div style={{ fontWeight: 700 }}>Theme</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <Field label="Primary color">
+            <input
+              style={inputStyle}
+              value={theme.primary}
+              onChange={(e) => setTheme((t) => ({ ...t, primary: e.target.value }))}
+              placeholder="#111111"
+            />
+          </Field>
+          <Field label="Background">
+            <input
+              style={inputStyle}
+              value={theme.background}
+              onChange={(e) => setTheme((t) => ({ ...t, background: e.target.value }))}
+              placeholder="#ffffff"
+            />
+          </Field>
+          <Field label="Text color">
+            <input
+              style={inputStyle}
+              value={theme.text}
+              onChange={(e) => setTheme((t) => ({ ...t, text: e.target.value }))}
+              placeholder="#111111"
+            />
+          </Field>
+          <Field label="Font">
+            <select
+              style={inputStyle}
+              value={theme.font}
+              onChange={(e) => setTheme((t) => ({ ...t, font: e.target.value }))}
+            >
+              <option value="system-ui">System</option>
+              <option value="Inter, system-ui">Inter</option>
+              <option value="Georgia, serif">Georgia</option>
+              <option value="Arial, sans-serif">Arial</option>
+              <option value="monospace">Monospace</option>
+            </select>
+          </Field>
+        </div>
+      </div>
+
+      {/* Section fields */}
+      {type === "hero" && (
+        <>
+          <Field label="Headline">
+            <input
+              style={inputStyle}
+              value={data.headline}
+              onChange={(e) => updateSelected({ headline: e.target.value })}
+            />
+          </Field>
+          <Field label="Subheadline">
+            <textarea
+              style={{ ...inputStyle, minHeight: 80 }}
+              value={data.subheadline}
+              onChange={(e) => updateSelected({ subheadline: e.target.value })}
+            />
+          </Field>
+          <Field label="Button text">
+            <input
+              style={inputStyle}
+              value={data.buttonText}
+              onChange={(e) => updateSelected({ buttonText: e.target.value })}
+            />
+          </Field>
+          <Field label="Button link">
+            <input
+              style={inputStyle}
+              value={data.buttonLink}
+              onChange={(e) => updateSelected({ buttonLink: e.target.value })}
+            />
+          </Field>
+          <Field label="Background image URL (optional)">
+            <input
+              style={inputStyle}
+              value={data.bgImage}
+              onChange={(e) => updateSelected({ bgImage: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "text" && (
+        <>
+          <Field label="Title">
+            <input
+              style={inputStyle}
+              value={data.title}
+              onChange={(e) => updateSelected({ title: e.target.value })}
+            />
+          </Field>
+          <Field label="Body">
+            <textarea
+              style={{ ...inputStyle, minHeight: 140 }}
+              value={data.body}
+              onChange={(e) => updateSelected({ body: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "image" && (
+        <>
+          <Field label="Title">
+            <input
+              style={inputStyle}
+              value={data.title}
+              onChange={(e) => updateSelected({ title: e.target.value })}
+            />
+          </Field>
+          <Field label="Image URL">
+            <input
+              style={inputStyle}
+              value={data.imageUrl}
+              onChange={(e) => updateSelected({ imageUrl: e.target.value })}
+            />
+          </Field>
+          <Field label="Caption">
+            <input
+              style={inputStyle}
+              value={data.caption}
+              onChange={(e) => updateSelected({ caption: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "features" && (
+        <>
+          <Field label="Title">
+            <input
+              style={inputStyle}
+              value={data.title}
+              onChange={(e) => updateSelected({ title: e.target.value })}
+            />
+          </Field>
+          <Field label="Items (one per line)">
+            <textarea
+              style={{ ...inputStyle, minHeight: 140 }}
+              value={data.items.join("\n")}
+              onChange={(e) =>
+                updateSelected({
+                  items: e.target.value
+                    .split("\n")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
+              }
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "cta" && (
+        <>
+          <Field label="Title">
+            <input
+              style={inputStyle}
+              value={data.title}
+              onChange={(e) => updateSelected({ title: e.target.value })}
+            />
+          </Field>
+          <Field label="Subtitle">
+            <textarea
+              style={{ ...inputStyle, minHeight: 80 }}
+              value={data.subtitle}
+              onChange={(e) => updateSelected({ subtitle: e.target.value })}
+            />
+          </Field>
+          <Field label="Button text">
+            <input
+              style={inputStyle}
+              value={data.buttonText}
+              onChange={(e) => updateSelected({ buttonText: e.target.value })}
+            />
+          </Field>
+          <Field label="Button link">
+            <input
+              style={inputStyle}
+              value={data.buttonLink}
+              onChange={(e) => updateSelected({ buttonLink: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "footer" && (
+        <Field label="Footer text">
+          <input
+            style={inputStyle}
+            value={data.text}
+            onChange={(e) => updateSelected({ text: e.target.value })}
+          />
+        </Field>
+      )}
+
+      <button
+        onClick={() => setSelected(null)}
+        style={{
+          marginTop: 8,
+          border: "1px solid #ddd",
+          background: "#fff",
+          borderRadius: 10,
+          padding: 10,
+          cursor: "pointer",
+        }}
+      >
+        Done
+      </button>
+    </div>
+  );
+}
+
+function Preview({ sections, theme }) {
+  const base = {
+    background: theme.background,
+    color: theme.text,
+    fontFamily: theme.font,
+    minHeight: "100%",
+  };
+
+  const wrap = { maxWidth: 1100, margin: "0 auto", padding: 24 };
+
+  const Button = ({ href, children }) => (
+    <a
+      href={href}
+      style={{
+        display: "inline-block",
+        padding: "10px 14px",
+        borderRadius: 12,
+        background: theme.primary,
+        color: "#fff",
+        textDecoration: "none",
+        fontWeight: 700,
+      }}
+    >
+      {children}
+    </a>
+  );
+
+  return (
+    <div style={base}>
+      {sections.map((s) => {
+        if (s.type === "hero") {
+          const bg = s.data.bgImage
+            ? `linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(${s.data.bgImage}) center/cover`
+            : `linear-gradient(135deg, ${theme.primary}22, transparent)`;
+          return (
+            <section
+              key={s.id}
+              style={{
+                background: bg,
+                borderBottom: "1px solid #eee",
+              }}
+            >
+              <div style={{ ...wrap, padding: "70px 24px" }}>
+                <h1 style={{ fontSize: 48, margin: 0, lineHeight: 1.05 }}>
+                  {s.data.headline}
+                </h1>
+                <p style={{ fontSize: 18, maxWidth: 700, opacity: 0.9 }}>
+                  {s.data.subheadline}
+                </p>
+                <div style={{ marginTop: 18 }}>
+                  <Button href={s.data.buttonLink}>{s.data.buttonText}</Button>
+                </div>
+              </div>
+            </section>
+          );
+        }
+
+        if (s.type === "text") {
+          return (
+            <section key={s.id} style={{ borderBottom: "1px solid #eee" }}>
+              <div style={wrap}>
+                <h2 style={{ margin: "0 0 10px", fontSize: 28 }}>{s.data.title}</h2>
+                <p style={{ margin: 0, fontSize: 16, opacity: 0.9, lineHeight: 1.6 }}>
+                  {s.data.body}
+                </p>
+              </div>
+            </section>
+          );
+        }
+
+        if (s.type === "image") {
+          return (
+            <section key={s.id} style={{ borderBottom: "1px solid #eee" }}>
+              <div style={wrap}>
+                <h2 style={{ margin: "0 0 12px", fontSize: 28 }}>{s.data.title}</h2>
+                <img
+                  src={s.data.imageUrl}
+                  alt=""
+                  style={{ width: "100%", borderRadius: 18, border: "1px solid #eee" }}
+                />
+                {s.data.caption ? (
+                  <div style={{ marginTop: 8, opacity: 0.75 }}>{s.data.caption}</div>
+                ) : null}
+              </div>
+            </section>
+          );
+        }
+
+        if (s.type === "features") {
+          return (
+            <section key={s.id} style={{ borderBottom: "1px solid #eee" }}>
+              <div style={wrap}>
+                <h2 style={{ margin: "0 0 12px", fontSize: 28 }}>{s.data.title}</h2>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                    gap: 12,
+                  }}
+                >
+                  {s.data.items.map((it, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        border: "1px solid #eee",
+                        borderRadius: 16,
+                        padding: 14,
+                        background: "#fff",
+                      }}
+                    >
+                      <div style={{ fontWeight: 800 }}>{it}</div>
+                      <div style={{ opacity: 0.75, marginTop: 6 }}>
+                        Add supporting text later.
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          );
+        }
+
+        if (s.type === "cta") {
+          return (
+            <section key={s.id} style={{ borderBottom: "1px solid #eee" }}>
+              <div style={wrap}>
+                <div
+                  style={{
+                    borderRadius: 22,
+                    padding: 22,
+                    border: "1px solid #eee",
+                    background: `linear-gradient(135deg, ${theme.primary}18, transparent)`,
+                  }}
+                >
+                  <h2 style={{ margin: 0, fontSize: 30 }}>{s.data.title}</h2>
+                  <p style={{ marginTop: 10, opacity: 0.85 }}>{s.data.subtitle}</p>
+                  <div style={{ marginTop: 12 }}>
+                    <a
+                      href={s.data.buttonLink}
+                      style={{
+                        display: "inline-block",
+                        padding: "10px 14px",
+                        borderRadius: 12,
+                        background: theme.primary,
+                        color: "#fff",
+                        textDecoration: "none",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {s.data.buttonText}
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </section>
+          );
+        }
+
+        if (s.type === "footer") {
+          return (
+            <footer key={s.id} style={{ borderTop: "1px solid #eee" }}>
+              <div style={{ ...wrap, opacity: 0.7 }}>{s.data.text}</div>
+            </footer>
+          );
+        }
+
+        return null;
+      })}
+    </div>
+  );
+}
+
+function exportHtml({ sections, theme }) {
+  const escape = (s) =>
+    String(s ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+
+  const style = `
+    body{margin:0;background:${escape(theme.background)};color:${escape(
+    theme.text
+  )};font-family:${escape(theme.font)};}
+    .wrap{max-width:1100px;margin:0 auto;padding:24px;}
+    .btn{display:inline-block;padding:10px 14px;border-radius:12px;background:${escape(
+      theme.primary
+    )};color:#fff;text-decoration:none;font-weight:700;}
+    section{border-bottom:1px solid #eee;}
+    img{max-width:100%;border-radius:18px;border:1px solid #eee;}
+    .card{border:1px solid #eee;border-radius:16px;padding:14px;background:#fff;}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;}
+  `;
+
+  const htmlSections = sections
+    .map((s) => {
+      if (s.type === "hero") {
+        const bg = s.data.bgImage
+          ? `linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url('${escape(
+              s.data.bgImage
+            )}') center/cover`
+          : `linear-gradient(135deg, ${escape(theme.primary)}22, transparent)`;
+        return `
+          <section style="background:${bg}">
+            <div class="wrap" style="padding:70px 24px">
+              <h1 style="font-size:48px;margin:0;line-height:1.05">${escape(
+                s.data.headline
+              )}</h1>
+              <p style="font-size:18px;max-width:700px;opacity:.9">${escape(
+                s.data.subheadline
+              )}</p>
+              <div style="margin-top:18px">
+                <a class="btn" href="${escape(s.data.buttonLink)}">${escape(
+          s.data.buttonText
+        )}</a>
+              </div>
+            </div>
+          </section>
+        `;
+      }
+      if (s.type === "text") {
+        return `
+          <section>
+            <div class="wrap">
+              <h2 style="margin:0 0 10px;font-size:28px">${escape(s.data.title)}</h2>
+              <p style="margin:0;opacity:.9;line-height:1.6">${escape(s.data.body)}</p>
+            </div>
+          </section>
+        `;
+      }
+      if (s.type === "image") {
+        return `
+          <section>
+            <div class="wrap">
+              <h2 style="margin:0 0 12px;font-size:28px">${escape(s.data.title)}</h2>
+              <img src="${escape(s.data.imageUrl)}" alt="">
+              ${
+                s.data.caption
+                  ? `<div style="margin-top:8px;opacity:.75">${escape(s.data.caption)}</div>`
+                  : ""
+              }
+            </div>
+          </section>
+        `;
+      }
+      if (s.type === "features") {
+        const items = (s.data.items || [])
+          .map(
+            (it) => `<div class="card"><div style="font-weight:800">${escape(it)}</div>
+              <div style="opacity:.75;margin-top:6px">Add supporting text later.</div></div>`
+          )
+          .join("");
+        return `
+          <section>
+            <div class="wrap">
+              <h2 style="margin:0 0 12px;font-size:28px">${escape(s.data.title)}</h2>
+              <div class="grid">${items}</div>
+            </div>
+          </section>
+        `;
+      }
+      if (s.type === "cta") {
+        return `
+          <section>
+            <div class="wrap">
+              <div style="border-radius:22px;padding:22px;border:1px solid #eee;background:linear-gradient(135deg, ${escape(
+                theme.primary
+              )}18, transparent)">
+                <h2 style="margin:0;font-size:30px">${escape(s.data.title)}</h2>
+                <p style="margin-top:10px;opacity:.85">${escape(s.data.subtitle)}</p>
+                <div style="margin-top:12px">
+                  <a class="btn" href="${escape(s.data.buttonLink)}">${escape(
+          s.data.buttonText
+        )}</a>
+                </div>
+              </div>
+            </div>
+          </section>
+        `;
+      }
+      if (s.type === "footer") {
+        return `<footer style="border-top:1px solid #eee"><div class="wrap" style="opacity:.7">${escape(
+          s.data.text
+        )}</div></footer>`;
+      }
+      return "";
+    })
+    .join("");
+
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Exported Site</title>
+<style>${style}</style>
+</head>
+<body>
+${htmlSections}
+</body>
+</html>`;
+}
+
+export default function App() {
+  const sensors = useSensors(useSensor(PointerSensor));
+
+  const [theme, setTheme] = useState({
+    primary: "#111111",
+    background: "#ffffff",
+    text: "#111111",
+    font: "system-ui",
+  });
+
+  const [sections, setSections] = useState([
+    SECTION_TEMPLATES.hero(),
+    SECTION_TEMPLATES.features(),
+    SECTION_TEMPLATES.cta(),
+    SECTION_TEMPLATES.footer(),
+  ]);
+
+  const [selectedId, setSelectedId] = useState(null);
+
+  const selected = useMemo(
+    () => sections.find((s) => s.id === selectedId) || null,
+    [sections, selectedId]
+  );
+
+  const addSection = (type) => setSections((s) => [...s, SECTION_TEMPLATES[type]()]);
+  const deleteSection = (id) => {
+    setSections((s) => s.filter((x) => x.id !== id));
+    if (selectedId === id) setSelectedId(null);
+  };
+
+  const updateSelected = (patch) => {
+    setSections((prev) =>
+      prev.map((s) =>
+        s.id === selectedId ? { ...s, data: { ...s.data, ...patch } } : s
+      )
+    );
+  };
+
+  const onDragEnd = (event) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setSections((items) => {
+      const oldIndex = items.findIndex((i) => i.id === active.id);
+      const newIndex = items.findIndex((i) => i.id === over.id);
+      return arrayMove(items, oldIndex, newIndex);
+    });
+  };
+
+  const downloadHtml = () => {
+    const html = exportHtml({ sections, theme });
+    const blob = new Blob([html], { type: "text/html" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "site.html";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "420px 1fr", height: "100vh" }}>
+      {/* Left: Builder */}
+      <div
+        style={{
+          borderRight: "1px solid #eee",
+          padding: 16,
+          overflow: "auto",
+          background: "#fafafa",
+        }}
+      >
+        <div style={{ fontWeight: 900, fontSize: 18 }}>Website Builder (MVP)</div>
+        <div style={{ color: "#666", fontSize: 13, marginTop: 6 }}>
+          Add sections, reorder, edit content, export HTML.
+        </div>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+          {Object.keys(SECTION_TEMPLATES).map((t) => (
+            <button
+              key={t}
+              onClick={() => addSection(t)}
+              style={{
+                border: "1px solid #ddd",
+                background: "#fff",
+                borderRadius: 10,
+                padding: "8px 10px",
+                cursor: "pointer",
+                textTransform: "capitalize",
+              }}
+            >
+              + {t}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ marginTop: 14, display: "flex", gap: 10 }}>
+          <button
+            onClick={downloadHtml}
+            style={{
+              border: "1px solid #ddd",
+              background: "#fff",
+              borderRadius: 10,
+              padding: "10px 12px",
+              cursor: "pointer",
+              fontWeight: 800,
+            }}
+          >
+            Export HTML
+          </button>
+          <button
+            onClick={() => {
+              setSections([SECTION_TEMPLATES.hero(), SECTION_TEMPLATES.footer()]);
+              setSelectedId(null);
+            }}
+            style={{
+              border: "1px solid #ddd",
+              background: "#fff",
+              borderRadius: 10,
+              padding: "10px 12px",
+              cursor: "pointer",
+            }}
+          >
+            Reset
+          </button>
+        </div>
+
+        <div style={{ marginTop: 16, fontWeight: 800 }}>Sections</div>
+
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={onDragEnd}
+        >
+          <SortableContext items={sections.map((s) => s.id)} strategy={verticalListSortingStrategy}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
+              {sections.map((s) => (
+                <SortableRow
+                  key={s.id}
+                  section={s}
+                  isSelected={selectedId === s.id}
+                  onSelect={setSelectedId}
+                  onDelete={deleteSection}
+                />
+              ))}
+            </div>
+          </SortableContext>
+        </DndContext>
+
+        <div style={{ marginTop: 18, borderTop: "1px solid #eee", paddingTop: 14 }}>
+          <EditorPanel
+            selected={selected}
+            setSelected={(v) => setSelectedId(v)}
+            updateSelected={updateSelected}
+            theme={theme}
+            setTheme={setTheme}
+          />
+        </div>
+      </div>
+
+      {/* Right: Preview */}
+      <div style={{ overflow: "auto" }}>
+        <Preview sections={sections} theme={theme} />
+      </div>
+    </div>
+  );
+}
